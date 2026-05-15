@@ -464,6 +464,15 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 		}
 		return imagePlaceholders[i].y < imagePlaceholders[j].y
 	})
+	// Patch: collect existing markdown-origin images in order so they can be
+	// reused via ReplaceImage (preserves user-adjusted size/position).
+	var currentMarkdownImages []*Image
+	for _, ci := range currentImages {
+		if ci.fromMarkdown {
+			currentMarkdownImages = append(currentMarkdownImages, ci)
+		}
+	}
+	reusedMarkdownImages := map[*Image]bool{}
 	for i, image := range slide.Images {
 		if slices.ContainsFunc(currentImages, func(currentImage *Image) bool {
 			return currentImage.Equivalent(image)
@@ -488,6 +497,27 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 				imageReplaceMethod = "CENTER_INSIDE"
 			}
 			imageObjectID = imagePlaceholders[i].objectID
+			requests = append(requests, &slides.Request{
+				ReplaceImage: &slides.ReplaceImageRequest{
+					ImageObjectId:      imageObjectID,
+					ImageReplaceMethod: imageReplaceMethod,
+					Url:                info.url,
+				},
+			})
+		} else if i < len(currentMarkdownImages) {
+			// Patch: reuse existing markdown image's objectID via ReplaceImage
+			// so the user-adjusted size/position is preserved while updating content.
+			ci := currentMarkdownImages[i]
+			objID, ok := currentImageObjectIDMap[ci]
+			if !ok {
+				return nil, fmt.Errorf("image object ID not found for existing markdown image: %s", ci.url)
+			}
+			imageObjectID = objID
+			reusedMarkdownImages[ci] = true
+			imageReplaceMethod := "CENTER_INSIDE"
+			if info.codeBlock {
+				imageReplaceMethod = "CENTER_INSIDE"
+			}
 			requests = append(requests, &slides.Request{
 				ReplaceImage: &slides.ReplaceImageRequest{
 					ImageObjectId:      imageObjectID,
@@ -568,6 +598,10 @@ func (d *Deck) prepareToApplyPage(ctx context.Context, index int, slide *Slide, 
 		if !currentImage.fromMarkdown || slices.ContainsFunc(slide.Images, func(image *Image) bool {
 			return currentImage.Equivalent(image)
 		}) {
+			continue
+		}
+		// Patch: skip if this image was reused via ReplaceImage above
+		if reusedMarkdownImages[currentImage] {
 			continue
 		}
 		imageObjectID, ok := currentImageObjectIDMap[currentImage]
