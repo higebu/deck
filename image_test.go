@@ -29,6 +29,34 @@ func TestIsPulicURL(t *testing.T) {
 		{"Empty URL", "", false},
 		{"Local File Abs Path", "/path/to/image.jpg", false},
 		{"Local File Rel Path", "./path/to/image.jpg", false},
+		// PSL private-section hosts are rejected by default; see TestIsPublicURL_AllowPrivate for opt-in.
+		{"GCS via storage.googleapis.com (private PSL)", "https://storage.googleapis.com/bucket/obj.png", false},
+		{"S3 path-style (private PSL)", "https://s3.ap-northeast-1.amazonaws.com/bucket/obj.png", false},
+		{"GitHub raw (private PSL)", "https://raw.githubusercontent.com/user/repo/main/file.png", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isPublicURL(tt.url); got != tt.want {
+				t.Errorf("isPublicURL(%q) = %v, want %v", tt.url, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsPublicURL_AllowPrivate(t *testing.T) {
+	t.Setenv(EnvAllowPrivatePublicURL, "1")
+	tests := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{"GCS via storage.googleapis.com (private PSL)", "https://storage.googleapis.com/bucket/obj.png", true},
+		{"S3 path-style (private PSL)", "https://s3.ap-northeast-1.amazonaws.com/bucket/obj.png", true},
+		{"GitHub raw (private PSL)", "https://raw.githubusercontent.com/user/repo/main/file.png", true},
+		// ICANN-section hosts still accepted; unrecognized TLDs still rejected.
+		{"Valid public URL with HTTPS (still allowed)", "https://example.com/image.jpg", true},
+		{"Invalid URL with invalid suffix (still rejected)", "https://example.invalid/image.jpg", false},
+		{"Localhost (still rejected)", "http://localhost/image.jpg", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

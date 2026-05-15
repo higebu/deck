@@ -25,6 +25,14 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
+// EnvAllowPrivatePublicURL - When set to a non-empty value, isPublicURL also
+// accepts hosts whose suffix is in the Public Suffix List private section
+// (e.g. storage.googleapis.com, s3.amazonaws.com, raw.githubusercontent.com).
+// These are publicly reachable but the default ICANN-only check rejects them.
+// Set this when you want deck to embed such URLs directly without uploading
+// the image to Google Drive.
+const EnvAllowPrivatePublicURL = "DECK_ALLOW_PRIVATE_PUBLIC_URL"
+
 type MIMEType string
 
 const (
@@ -281,11 +289,12 @@ func (i *Image) Bytes() []byte {
 // internalImage is a subset of `Image` that excludes state and other elements, containing the minimum
 // data required to reproduce the `Image`. It is used for `json.Marshal/Unmarshal` and caching purposes.
 type internalImage struct {
-	Data         string
-	URL          string
-	FromMarkdown bool
-	ModTime      time.Time
-	Link         string
+	Data           string
+	URL            string
+	FromMarkdown   bool
+	ModTime        time.Time
+	Link           string
+	WebContentLink string
 }
 
 // MarshalJSON and UnmarshalJSON are defined for cloning data and for similarity comparisons of `slide` structures.
@@ -373,11 +382,12 @@ func (i *Image) codeBlock() bool {
 
 func (i *Image) toInternal() *internalImage {
 	return &internalImage{
-		Data:         i.String(),
-		URL:          i.url,
-		FromMarkdown: i.fromMarkdown,
-		ModTime:      i.modTime,
-		Link:         i.link,
+		Data:           i.String(),
+		URL:            i.url,
+		FromMarkdown:   i.fromMarkdown,
+		ModTime:        i.modTime,
+		Link:           i.link,
+		WebContentLink: i.webContentLink,
 	}
 }
 
@@ -386,6 +396,7 @@ func (iimg *internalImage) toImage(i *Image) error {
 	i.fromMarkdown = iimg.FromMarkdown
 	i.modTime = iimg.ModTime
 	i.link = iimg.Link
+	i.webContentLink = iimg.WebContentLink
 
 	data := []byte(iimg.Data)
 	if !bytes.HasPrefix(data, []byte(`data:`)) {
@@ -427,6 +438,16 @@ func isPublicURL(rawURL string) bool {
 	if ip := net.ParseIP(u.Host); ip != nil {
 		return false
 	}
-	_, icann := publicsuffix.PublicSuffix(u.Host)
-	return icann
+	suffix, icann := publicsuffix.PublicSuffix(u.Host)
+	if icann {
+		return true
+	}
+	// Opt-in: when DECK_ALLOW_PRIVATE_PUBLIC_URL is set, also accept hosts
+	// whose suffix is in the PSL PRIVATE section
+	// (e.g. storage.googleapis.com, s3.amazonaws.com, raw.githubusercontent.com).
+	// These are publicly reachable but the default ICANN-only check rejects them.
+	if os.Getenv(EnvAllowPrivatePublicURL) != "" && strings.Contains(suffix, ".") {
+		return true
+	}
+	return false
 }
