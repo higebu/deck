@@ -205,23 +205,9 @@ func (i *Image) Equivalent(ii *Image) bool {
 		return true
 	}
 
-	// Images are compressed on the Google Slides side (especially JPEG, large images),
-	// so we use Perceptual Hashing for comparison
-	aHash, err := i.PHash()
-	if err != nil {
-		return false
-	}
-	bHash, err := ii.PHash()
-	if err != nil {
-		return false
-	}
-	distance, err := aHash.Distance(bHash)
-	if err != nil {
-		return false
-	}
-	if distance < 5 { // threshold for similarity
-		return true
-	}
+	// Patch: skip pHash similarity check so small label/style changes are
+	// detected and ReplaceImage is triggered. Position/size is preserved by
+	// the apply.go change that re-uses the existing image objectID.
 	return false
 }
 
